@@ -23,3 +23,18 @@ export const BUDGETS = [
   { value: "gt500", label: "более 500 000 ₸", min: 500000, max: null },
   { value: "unknown", label: "пока не определён", min: null, max: null },
 ] as const;
+
+export const CITIES = [
+  "Алматы", "Астана", "Шымкент", "Караганда", "Актобе", "Тараз", "Павлодар", "Усть-Каменогорск",
+  "Семей", "Атырау", "Костанай", "Кызылорда", "Уральск", "Петропавловск", "Актау", "Туркестан",
+  "Кокшетау", "Талдыкорган", "Экибастуз", "Жезказган", "Конаев",
+] as const;
+
+export const DEFAULT_CITY = "Алматы";
+
+export const STATUSES = [
+  { value: "new", label: "Новая" },
+  { value: "in_progress", label: "В работе" },
+  { value: "completed", label: "Выполнена" },
+  { value: "cancelled", label: "Отменена" },
+] as const;
