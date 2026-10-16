@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BUDGETS, CATEGORIES } from "./catalog";
+import { BUDGETS, CATEGORIES, CITIES } from "./catalog";
 
 /** Normalizes a Kazakhstan mobile number to +7XXXXXXXXXX, or returns null. */
 export function normalizeKzPhone(input: string): string | null {
@@ -9,12 +9,25 @@ export function normalizeKzPhone(input: string): string | null {
   return "+7" + d;
 }
 
+export const MAX_PHOTOS = 5;
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+/** Returns a Russian error message for an invalid photo selection, or null. */
+export function validatePhotos(files: { size: number; type: string }[]): string | null {
+  if (files.length > MAX_PHOTOS) return `Можно прикрепить не более ${MAX_PHOTOS} фото`;
+  if (files.some((f) => !PHOTO_TYPES.includes(f.type))) return "Допустимы только JPG, PNG или WEBP";
+  if (files.some((f) => f.size > MAX_PHOTO_BYTES)) return "Каждое фото должно быть не больше 5 МБ";
+  return null;
+}
+
 export const requestSchema = z.object({
   customer_name: z.string().trim().min(2, "Укажите имя").max(80, "Слишком длинное имя"),
   customer_phone: z
     .string()
     .trim()
     .refine((v) => normalizeKzPhone(v) !== null, "Введите номер в формате +7 7XX XXX XX XX"),
+  city: z.enum(CITIES as unknown as [string, ...string[]], { errorMap: () => ({ message: "Выберите город" }) }),
   category: z.enum(CATEGORIES.map((c) => c.value) as [string, ...string[]], {
     errorMap: () => ({ message: "Выберите категорию" }),
   }),
