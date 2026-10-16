@@ -14,13 +14,84 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      requests: {
+        Row: {
+          admin_note: string | null
+          budget: string | null
+          category: string
+          city: string
+          created_at: string
+          customer_name: string
+          customer_phone: string
+          description: string
+          desired_deadline: string | null
+          district: string | null
+          id: string
+          image_url: string | null
+          photo_paths: string[]
+          status: string
+          wishes: string | null
+        }
+        Insert: {
+          admin_note?: string | null
+          budget?: string | null
+          category: string
+          city?: string
+          created_at?: string
+          customer_name: string
+          customer_phone: string
+          description: string
+          desired_deadline?: string | null
+          district?: string | null
+          id?: string
+          image_url?: string | null
+          photo_paths?: string[]
+          status?: string
+          wishes?: string | null
+        }
+        Update: {
+          admin_note?: string | null
+          budget?: string | null
+          category?: string
+          city?: string
+          created_at?: string
+          customer_name?: string
+          customer_phone?: string
+          description?: string
+          desired_deadline?: string | null
+          district?: string | null
+          id?: string
+          image_url?: string | null
+          photo_paths?: string[]
+          status?: string
+          wishes?: string | null
+        }
+        Relationships: []
+      }
+      user_roles: {
+        Row: {
+          id: string
+          role: string
+          user_id: string
+        }
+        Insert: {
+          id?: string
+          role: string
+          user_id: string
+        }
+        Update: {
+          id?: string
+          role?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      is_admin: { Args: { _user_id: string }; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
