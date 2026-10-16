@@ -18,7 +18,7 @@ export const Route = createFileRoute("/request")({
   component: RequestPage,
 });
 
-type Errors = Partial<Record<string, string>>;
+type Errors = { [K in "customer_name"|"customer_phone"|"category"|"description"|"budget"|"desired_deadline"|"district"|"image_url"|"wishes"|"consent"]?: string };
 
 function RequestPage() {
   const { category } = Route.useSearch();
@@ -33,7 +33,7 @@ function RequestPage() {
     const parsed = requestSchema.safeParse({ ...data, consent: fd.get("consent") === "on" });
     if (!parsed.success) {
       const errs: Errors = {};
-      for (const issue of parsed.error.issues) errs[String(issue.path[0])] ??= issue.message;
+      for (const issue of parsed.error.issues) errs[String(issue.path[0]) as keyof Errors] ??= issue.message;
       setErrors(errs);
       setNotice(false);
       return;
@@ -109,7 +109,7 @@ function RequestPage() {
   );
 }
 
-function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+function Field({ label, error, children }: { label: string; error?: string | undefined; children: React.ReactNode }) {
   return (
     <label className="block">
       <span className="mb-1.5 block text-sm font-medium">{label}</span>
