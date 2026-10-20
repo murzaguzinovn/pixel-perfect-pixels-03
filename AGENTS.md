@@ -8,3 +8,4 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+- Telegram notices: sent only server-side from src/lib/telegram.functions.ts; DB columns telegram_notified_at (success) + telegram_last_attempt_at (30s lease, cleared on failure) prevent duplicates without losing notices. Why: no PII to Telegram, retry-safe.
