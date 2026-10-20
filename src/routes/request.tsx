@@ -5,6 +5,7 @@ import { z } from "zod";
 import { BUDGETS, CATEGORIES, CITIES, DEFAULT_CITY } from "@/lib/catalog";
 import { MAX_PHOTOS, normalizeKzPhone, requestSchema, validatePhotos } from "@/lib/request-schema";
 import { supabase } from "@/integrations/supabase/client";
+import { notifyNewRequest } from "@/lib/telegram.functions";
 
 export const Route = createFileRoute("/request")({
   validateSearch: z.object({ category: z.string().optional() }),
@@ -75,6 +76,8 @@ function RequestPage() {
         photo_paths,
       });
       if (error) throw new Error("Не удалось сохранить заявку. Проверьте интернет и попробуйте ещё раз.");
+      // Notification failures must never affect the customer.
+      notifyNewRequest({ data: { requestId: id } }).catch(() => {});
       setSaved(true);
       window.scrollTo({ top: 0 });
     } catch (err) {
