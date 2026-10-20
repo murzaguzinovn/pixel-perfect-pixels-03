@@ -8,6 +8,13 @@
       "when": 1792158787180,
       "tag": "0000_migration",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792476087007,
+      "tag": "0001_telegram_notify_columns",
+      "breakpoints": true
     }
   ]
 }

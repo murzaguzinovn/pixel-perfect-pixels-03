@@ -30,6 +30,8 @@ export type Database = {
           image_url: string | null
           photo_paths: string[]
           status: string
+          telegram_last_attempt_at: string | null
+          telegram_notified_at: string | null
           wishes: string | null
         }
         Insert: {
@@ -47,6 +49,8 @@ export type Database = {
           image_url?: string | null
           photo_paths?: string[]
           status?: string
+          telegram_last_attempt_at?: string | null
+          telegram_notified_at?: string | null
           wishes?: string | null
         }
         Update: {
@@ -64,6 +68,8 @@ export type Database = {
           image_url?: string | null
           photo_paths?: string[]
           status?: string
+          telegram_last_attempt_at?: string | null
+          telegram_notified_at?: string | null
           wishes?: string | null
         }
         Relationships: []
