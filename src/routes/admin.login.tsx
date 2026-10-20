@@ -22,6 +22,23 @@ function AdminLogin() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
+
+  async function onForgot() {
+    const input = document.querySelector<HTMLInputElement>('input[name="email"]');
+    const email = input?.value.trim() ?? "";
+    setInfo(null);
+    if (!email) return setError("Сначала введите email.");
+    setBusy(true);
+    setError(null);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setBusy(false);
+    if (error) return setError("Не удалось отправить письмо. Попробуйте позже.");
+    setInfo("Письмо со ссылкой отправлено. Проверьте почту и папку «Спам».");
+  }
+
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -50,8 +67,12 @@ function AdminLogin() {
           <input name="password" type="password" required autoComplete="current-password" className="field" />
         </label>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {info && <p role="status" className="text-sm text-muted-foreground">{info}</p>}
         <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Войти"}
+        </button>
+        <button type="button" onClick={onForgot} disabled={busy} className="w-full text-sm text-muted-foreground underline hover:text-foreground">
+          Забыли пароль?
         </button>
       </form>
     </section>
