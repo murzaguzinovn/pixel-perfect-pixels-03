@@ -15,12 +15,14 @@ import { Route as CategoriesRouteImport } from './routes/categories'
 import { Route as ContactsRouteImport } from './routes/contacts'
 import { Route as HowItWorksRouteImport } from './routes/how-it-works'
 import { Route as MastersRouteImport } from './routes/masters'
+import { Route as PartnerRouteImport } from './routes/partner'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RequestRouteImport } from './routes/request'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
+import { Route as AdminPartnersRouteImport } from './routes/admin.partners'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -50,6 +52,11 @@ const HowItWorksRoute = HowItWorksRouteImport.update({
 const MastersRoute = MastersRouteImport.update({
   id: '/masters',
   path: '/masters',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PartnerRoute = PartnerRouteImport.update({
+  id: '/partner',
+  path: '/partner',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -82,6 +89,11 @@ const AdminLoginRoute = AdminLoginRouteImport.update({
   path: '/admin/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminPartnersRoute = AdminPartnersRouteImport.update({
+  id: '/admin/partners',
+  path: '/admin/partners',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -90,11 +102,13 @@ export interface FileRoutesByFullPath {
   '/contacts': typeof ContactsRoute
   '/how-it-works': typeof HowItWorksRoute
   '/masters': typeof MastersRoute
+  '/partner': typeof PartnerRoute
   '/privacy': typeof PrivacyRoute
   '/request': typeof RequestRoute
   '/reset-password': typeof ResetPasswordRoute
   '/terms': typeof TermsRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/partners': typeof AdminPartnersRoute
   '/admin/': typeof AdminIndexRoute
 }
 export interface FileRoutesByTo {
@@ -104,11 +118,13 @@ export interface FileRoutesByTo {
   '/contacts': typeof ContactsRoute
   '/how-it-works': typeof HowItWorksRoute
   '/masters': typeof MastersRoute
+  '/partner': typeof PartnerRoute
   '/privacy': typeof PrivacyRoute
   '/request': typeof RequestRoute
   '/reset-password': typeof ResetPasswordRoute
   '/terms': typeof TermsRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/partners': typeof AdminPartnersRoute
   '/admin': typeof AdminIndexRoute
 }
 export interface FileRoutesById {
@@ -119,11 +135,13 @@ export interface FileRoutesById {
   '/contacts': typeof ContactsRoute
   '/how-it-works': typeof HowItWorksRoute
   '/masters': typeof MastersRoute
+  '/partner': typeof PartnerRoute
   '/privacy': typeof PrivacyRoute
   '/request': typeof RequestRoute
   '/reset-password': typeof ResetPasswordRoute
   '/terms': typeof TermsRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/partners': typeof AdminPartnersRoute
   '/admin/': typeof AdminIndexRoute
 }
 export interface FileRouteTypes {
@@ -135,11 +153,13 @@ export interface FileRouteTypes {
     | '/contacts'
     | '/how-it-works'
     | '/masters'
+    | '/partner'
     | '/privacy'
     | '/request'
     | '/reset-password'
     | '/terms'
     | '/admin/login'
+    | '/admin/partners'
     | '/admin/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -149,11 +169,13 @@ export interface FileRouteTypes {
     | '/contacts'
     | '/how-it-works'
     | '/masters'
+    | '/partner'
     | '/privacy'
     | '/request'
     | '/reset-password'
     | '/terms'
     | '/admin/login'
+    | '/admin/partners'
     | '/admin'
   id:
     | '__root__'
@@ -163,11 +185,13 @@ export interface FileRouteTypes {
     | '/contacts'
     | '/how-it-works'
     | '/masters'
+    | '/partner'
     | '/privacy'
     | '/request'
     | '/reset-password'
     | '/terms'
     | '/admin/login'
+    | '/admin/partners'
     | '/admin/'
   fileRoutesById: FileRoutesById
 }
@@ -178,11 +202,13 @@ export interface RootRouteChildren {
   ContactsRoute: typeof ContactsRoute
   HowItWorksRoute: typeof HowItWorksRoute
   MastersRoute: typeof MastersRoute
+  PartnerRoute: typeof PartnerRoute
   PrivacyRoute: typeof PrivacyRoute
   RequestRoute: typeof RequestRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TermsRoute: typeof TermsRoute
   AdminLoginRoute: typeof AdminLoginRoute
+  AdminPartnersRoute: typeof AdminPartnersRoute
   AdminIndexRoute: typeof AdminIndexRoute
 }
 
@@ -230,6 +256,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MastersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/partner': {
+      id: '/partner'
+      path: '/partner'
+      fullPath: '/partner'
+      preLoaderRoute: typeof PartnerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
@@ -272,6 +305,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/partners': {
+      id: '/admin/partners'
+      path: '/admin/partners'
+      fullPath: '/admin/partners'
+      preLoaderRoute: typeof AdminPartnersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -282,11 +322,13 @@ const rootRouteChildren: RootRouteChildren = {
   ContactsRoute: ContactsRoute,
   HowItWorksRoute: HowItWorksRoute,
   MastersRoute: MastersRoute,
+  PartnerRoute: PartnerRoute,
   PrivacyRoute: PrivacyRoute,
   RequestRoute: RequestRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TermsRoute: TermsRoute,
   AdminLoginRoute: AdminLoginRoute,
+  AdminPartnersRoute: AdminPartnersRoute,
   AdminIndexRoute: AdminIndexRoute,
 }
 export const routeTree = rootRouteImport

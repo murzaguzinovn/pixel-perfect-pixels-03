@@ -15,6 +15,13 @@
       "when": 1792476087007,
       "tag": "0001_telegram_notify_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792689939404,
+      "tag": "0002_partners",
+      "breakpoints": true
     }
   ]
 }
