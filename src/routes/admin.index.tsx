@@ -124,6 +124,10 @@ function RequestCard({ r, onStatus, onDelete }: { r: Req; onStatus: (id: string,
         <div>
           <p className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString("ru-RU")}</p>
           <h2 className="mt-1 text-lg font-medium">{r.customer_name} · <a href={`tel:${r.customer_phone}`} className="underline">{r.customer_phone}</a></h2>
+          <a
+            href={`https://wa.me/${r.customer_phone.replace(/\D/g, "")}?text=${encodeURIComponent("Здравствуйте! Вы оставляли заявку на изготовление мебели на сервисе MebelTap. Подскажите, актуально?")}`}
+            target="_blank" rel="noopener noreferrer" className="btn-primary mt-2 inline-flex py-2 text-sm"
+          >Написать в WhatsApp</a>
           <p className="text-sm text-muted-foreground">{r.city} · {catLabel(r.category)} · {budgetLabel(r.budget)}</p>
         </div>
         <div className="flex items-center gap-2">

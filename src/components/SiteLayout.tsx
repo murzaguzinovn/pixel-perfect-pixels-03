@@ -45,7 +45,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         <div className="container-page grid gap-8 py-10 text-sm sm:grid-cols-3">
           <div>
             <div className="font-display text-lg font-semibold">Mebel<span className="text-wood">Tap</span></div>
-            <p className="mt-2 text-muted-foreground">Мебель на заказ в Костанае.</p>
+            <p className="mt-2 text-muted-foreground">Мебель на заказ: Алматы, Астана, Шымкент и весь Казахстан.</p>
+            <a href="tel:+77777535312" className="mt-2 block hover:underline">+7 777 753 53 12</a>
           </div>
           <div className="flex flex-col gap-2">
             <Link to="/about" className="hover:underline">О проекте</Link>
@@ -57,7 +58,10 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             <Link to="/terms" className="hover:underline">Условия использования</Link>
           </div>
         </div>
-        <div className="container-page pb-8 text-xs text-muted-foreground">© {new Date().getFullYear()} MebelTap</div>
+        <div className="container-page flex justify-between pb-8 text-xs text-muted-foreground">
+          <span>© {new Date().getFullYear()} MebelTap</span>
+          <Link to="/admin/login" className="opacity-60 hover:underline">Вход для администратора</Link>
+        </div>
       </footer>
     </div>
   );
