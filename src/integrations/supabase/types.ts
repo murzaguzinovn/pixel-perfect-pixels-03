@@ -14,6 +14,51 @@ export type Database = {
   }
   public: {
     Tables: {
+      partners: {
+        Row: {
+          about: string | null
+          admin_note: string | null
+          categories: string[]
+          cities: string[]
+          created_at: string
+          experience_years: number | null
+          id: string
+          name: string
+          phone: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          about?: string | null
+          admin_note?: string | null
+          categories?: string[]
+          cities?: string[]
+          created_at?: string
+          experience_years?: number | null
+          id?: string
+          name: string
+          phone: string
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          about?: string | null
+          admin_note?: string | null
+          categories?: string[]
+          cities?: string[]
+          created_at?: string
+          experience_years?: number | null
+          id?: string
+          name?: string
+          phone?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       requests: {
         Row: {
           admin_note: string | null
