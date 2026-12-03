@@ -29,6 +29,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           about?: string | null
           admin_note?: string | null
@@ -79,6 +80,7 @@ export type Database = {
           telegram_notified_at: string | null
           wishes: string | null
         }
+        ComputedFields: never
         Insert: {
           admin_note?: string | null
           budget?: string | null
@@ -125,6 +127,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: string
