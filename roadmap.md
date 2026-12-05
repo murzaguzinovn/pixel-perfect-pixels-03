@@ -1,3 +1,3 @@
-- [ ] Restrict request-photo MIME and upload paths while preserving guest uploads and existing access.
-- [ ] Validate client filenames and show admin photos in an image-only dialog.
-- [ ] Run client and live Storage checks, verify admin preview, and provide diff report.
+- [x] Restrict request-photo MIME and upload paths while preserving guest uploads and existing access.
+- [x] Validate client filenames and show admin photos in an image-only dialog.
+- [x] Run client and live Storage checks, verify admin preview, and provide diff report.

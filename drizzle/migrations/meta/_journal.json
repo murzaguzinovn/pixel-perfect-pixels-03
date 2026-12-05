@@ -22,6 +22,13 @@
       "when": 1792689939404,
       "tag": "0002_partners",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796495127578,
+      "tag": "0003_restrict_request_photo_upload_paths",
+      "breakpoints": true
     }
   ]
 }
