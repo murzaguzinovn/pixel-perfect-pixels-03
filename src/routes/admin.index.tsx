@@ -4,6 +4,8 @@ import { Loader2, LogOut, RefreshCw, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { BUDGETS, CATEGORIES, STATUSES } from "@/lib/catalog";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/admin/")({
   head: () => ({
@@ -112,6 +114,7 @@ function AdminPage() {
 
 function RequestCard({ r, onStatus, onDelete }: { r: Req; onStatus: (id: string, s: string) => void; onDelete: (r: Req) => void }) {
   const [photos, setPhotos] = useState<string[]>([]);
+  const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
   useEffect(() => {
     if (!r.photo_paths.length) return;
     supabase.storage.from("request-photos").createSignedUrls(r.photo_paths, 3600).then(({ data }) =>
@@ -146,9 +149,19 @@ function RequestCard({ r, onStatus, onDelete }: { r: Req; onStatus: (id: string,
       </dl>
       {photos.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
-          {photos.map((u) => <a key={u} href={u} target="_blank" rel="noopener noreferrer"><img src={u} alt="Фото к заявке" className="h-24 w-24 rounded-lg object-cover" /></a>)}
+          {photos.map((u, index) => (
+            <Button key={u} variant="ghost" className="h-24 w-24 overflow-hidden p-0" aria-label={`Просмотреть фото ${index + 1}`} onClick={() => setSelectedPhoto(u)}>
+              <img src={u} alt="Фото к заявке" className="h-24 w-24 rounded-lg object-cover" />
+            </Button>
+          ))}
         </div>
       )}
+      <Dialog open={selectedPhoto !== null} onOpenChange={(open) => { if (!open) setSelectedPhoto(null); }}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-4xl" aria-describedby={undefined}>
+          <DialogTitle>Фото к заявке</DialogTitle>
+          {selectedPhoto && <img src={selectedPhoto} alt="Фото к заявке — полный размер" className="max-h-[75dvh] w-full object-contain" />}
+        </DialogContent>
+      </Dialog>
     </article>
   );
 }
