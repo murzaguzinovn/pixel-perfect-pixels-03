@@ -29,6 +29,20 @@
       "when": 1796495127578,
       "tag": "0003_restrict_request_photo_upload_paths",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797515069506,
+      "tag": "0004_harden_public_request_insert_and_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797515069507,
+      "tag": "0005_rate_limit_public_requests",
+      "breakpoints": true
     }
   ]
 }
