@@ -75,7 +75,10 @@ function RequestPage() {
         wishes: opt(v.wishes),
         photo_paths,
       });
-      if (error) throw new Error("Не удалось сохранить заявку. Проверьте интернет и попробуйте ещё раз.");
+      if (error?.code === "PT429") {
+        throw new Error("Достигнут лимит заявок для этого номера. Попробуйте позже.");
+      }
+      if (error) throw new Error("Не удалось подтвердить сохранение заявки. Не отправляйте её повторно, пока не уточните статус.");
       // Notification failures must never affect the customer.
       notifyNewRequest({ data: { requestId: id } }).catch(() => {});
       setSaved(true);
@@ -167,7 +170,7 @@ function RequestPage() {
         {submitError && (
           <div role="alert" className="flex gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-            <p>{submitError} Заявка <strong>не отправлена</strong>.</p>
+            <p>{submitError} </p>
           </div>
         )}
 
