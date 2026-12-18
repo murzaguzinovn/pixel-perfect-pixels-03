@@ -1,10 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useState, useRef, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { z } from "zod";
 import { BUDGETS, CATEGORIES, CITIES, DEFAULT_CITY } from "@/lib/catalog";
-import { MAX_PHOTOS, normalizeKzPhone, requestSchema, validatePhotos } from "@/lib/request-schema";
+import { MAX_PHOTOS, requestSchema, validatePhotos } from "@/lib/request-schema";
 import { supabase } from "@/integrations/supabase/client";
+import { reserveRequest, commitRequest } from "@/lib/request-submission.functions";
+import { submissionSchema } from "@/lib/request-submission";
 import { notifyNewRequest } from "@/lib/telegram.functions";
 
 export const Route = createFileRoute("/request")({
@@ -24,10 +26,11 @@ export const Route = createFileRoute("/request")({
 
 type Errors = { [K in "customer_name"|"customer_phone"|"city"|"category"|"description"|"budget"|"desired_deadline"|"district"|"image_url"|"wishes"|"consent"|"photos"]?: string };
 
-const opt = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
 function RequestPage() {
   const { category } = Route.useSearch();
+  const attempt = useRef<{ id: string; fingerprint: string } | null>(null);
+  const busy = useRef(false);
   const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -36,7 +39,7 @@ function RequestPage() {
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (submitting) return;
+    if (busy.current) return;
     const fd = new FormData(e.currentTarget);
     const files = (fd.getAll("photos") as File[]).filter((f) => f.size > 0);
     const data = Object.fromEntries([...fd.entries()].filter(([k]) => k !== "photos"));
@@ -49,36 +52,39 @@ function RequestPage() {
     setSubmitError(null);
     if (!parsed.success || photoErr) return;
 
+    busy.current = true;
     setSubmitting(true);
     try {
-      const id = crypto.randomUUID();
-      const photo_paths: string[] = [];
-      for (const [i, file] of files.entries()) {
-        const ext = file.type.split("/")[1] ?? "jpg";
-        const path = `${id}/${i + 1}.${ext}`;
-        const { error } = await supabase.storage.from("request-photos").upload(path, file, { contentType: file.type });
-        if (error) throw new Error("Не удалось загрузить фото. Попробуйте другое фото или отправьте без него.");
-        photo_paths.push(path);
+      const photos = await Promise.all(files.map(async (file) => ({
+        type: file.type,
+        size: file.size,
+        sha256: Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())), b => b.toString(16).padStart(2, "0")).join(""),
+      })));
+      const fingerprint = JSON.stringify({ request: parsed.data, photos });
+      if (attempt.current && attempt.current.fingerprint !== fingerprint) {
+        throw new Error("Предыдущая отправка не подтверждена. Восстановите исходные данные и повторите отправку.");
       }
-      const v = parsed.data;
-      const { error } = await supabase.from("requests").insert({
-        id,
-        customer_name: v.customer_name,
-        customer_phone: normalizeKzPhone(v.customer_phone)!,
-        city: v.city,
-        category: v.category,
-        description: v.description,
-        budget: opt(v.budget),
-        desired_deadline: opt(v.desired_deadline),
-        district: opt(v.district),
-        image_url: opt(v.image_url),
-        wishes: opt(v.wishes),
-        photo_paths,
-      });
-      if (error?.code === "PT429") {
-        throw new Error("Достигнут лимит заявок для этого номера. Попробуйте позже.");
+      attempt.current ??= { id: crypto.randomUUID(), fingerprint };
+      const id = attempt.current.id;
+      const input = submissionSchema.parse({ id, request: parsed.data, photos });
+      const reservation = await reserveRequest({ data: input });
+      if (reservation.status === "reserved") {
+        for (const [i, upload] of reservation.uploads.entries()) {
+          // A previous attempt may already have uploaded this object.
+          // The commit endpoint verifies the actual bytes before accepting it.
+          await supabase.storage.from("request-photos").uploadToSignedUrl(
+            upload.path, upload.token, files[i], { contentType: files[i].type },
+          );
+        }
       }
-      if (error) throw new Error("Не удалось подтвердить сохранение заявки. Не отправляйте её повторно, пока не уточните статус.");
+      const result = reservation.status === "reserved"
+        ? await commitRequest({ data: input }) : reservation;
+      if (result.status !== "committed") {
+        if (result.status === "rate_limited") throw new Error("Достигнут лимит заявок. Попробуйте позже.");
+        if (result.status === "expired") throw new Error("Срок резерва истёк. Уточните статус заявки перед новой отправкой.");
+        throw new Error("Не удалось подтвердить заявку. Повторите отправку с теми же данными и фотографиями.");
+      }
+      attempt.current = null;
       // Notification failures must never affect the customer.
       notifyNewRequest({ data: { requestId: id } }).catch(() => {});
       setSaved(true);
@@ -86,6 +92,7 @@ function RequestPage() {
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Не удалось отправить заявку. Попробуйте ещё раз.");
     } finally {
+      busy.current = false;
       setSubmitting(false);
     }
   }
