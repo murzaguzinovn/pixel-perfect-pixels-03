@@ -88,3 +88,24 @@ $$;
 REVOKE ALL ON FUNCTION public.guard_request_reservation() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER guard_request_reservation BEFORE INSERT ON public.request_submissions
 FOR EACH ROW EXECUTE FUNCTION public.guard_request_reservation();
+
+-- Retain the manifest until Storage cleanup succeeds. Clear customer data immediately.
+ALTER TABLE public.request_submissions ADD COLUMN cleaned_at timestamptz;
+CREATE FUNCTION public.expire_request_submissions()
+RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE affected integer;
+BEGIN
+  WITH candidates AS (
+    SELECT id FROM public.request_submissions
+    WHERE state = 'reserved' AND expires_at <= now()
+    ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
+  )
+  UPDATE public.request_submissions AS s SET state = 'expired', payload = '{}'::jsonb
+  FROM candidates AS c WHERE s.id = c.id;
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  RETURN affected;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.expire_request_submissions() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.expire_request_submissions() TO service_role;
