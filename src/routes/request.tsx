@@ -6,6 +6,7 @@ import { BUDGETS, CATEGORIES, CITIES, DEFAULT_CITY } from "@/lib/catalog";
 import { MAX_PHOTOS, requestSchema, validatePhotos } from "@/lib/request-schema";
 import { supabase } from "@/integrations/supabase/client";
 import { reserveRequest, commitRequest } from "@/lib/request-submission.functions";
+import { submissionFingerprint } from "@/lib/request-submission-hash";
 import { submissionSchema } from "@/lib/request-submission";
 import { notifyNewRequest } from "@/lib/telegram.functions";
 
@@ -60,13 +61,31 @@ function RequestPage() {
         size: file.size,
         sha256: Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())), b => b.toString(16).padStart(2, "0")).join(""),
       })));
-      const fingerprint = JSON.stringify({ request: parsed.data, photos });
+      const storageKey = "mebeltap.pending-request.v1";
+      const candidate = submissionSchema.parse({
+        id: crypto.randomUUID(), request: parsed.data, photos,
+      });
+      const fingerprint = await submissionFingerprint({
+        ...candidate, id: "00000000-0000-4000-8000-000000000000",
+      });
+      if (!attempt.current) {
+        const stored = sessionStorage.getItem(storageKey);
+        if (stored) {
+          const pending = z.object({
+            id: z.string().uuid(),
+            fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+          }).safeParse(JSON.parse(stored));
+          if (pending.success) attempt.current = pending.data;
+          else throw new Error("Не удалось восстановить предыдущую отправку. Уточните статус заявки.");
+        }
+      }
       if (attempt.current && attempt.current.fingerprint !== fingerprint) {
         throw new Error("Предыдущая отправка не подтверждена. Восстановите исходные данные и повторите отправку.");
       }
-      attempt.current ??= { id: crypto.randomUUID(), fingerprint };
+      attempt.current ??= { id: candidate.id, fingerprint };
+      sessionStorage.setItem(storageKey, JSON.stringify(attempt.current));
       const id = attempt.current.id;
-      const input = submissionSchema.parse({ id, request: parsed.data, photos });
+      const input = { ...candidate, id };
       const reservation = await reserveRequest({ data: input });
       if (reservation.status === "reserved") {
         for (const [i, upload] of reservation.uploads.entries()) {
@@ -84,6 +103,7 @@ function RequestPage() {
         if (result.status === "expired") throw new Error("Срок резерва истёк. Уточните статус заявки перед новой отправкой.");
         throw new Error("Не удалось подтвердить заявку. Повторите отправку с теми же данными и фотографиями.");
       }
+      sessionStorage.removeItem(storageKey);
       attempt.current = null;
       // Notification failures must never affect the customer.
       notifyNewRequest({ data: { requestId: id } }).catch(() => {});
