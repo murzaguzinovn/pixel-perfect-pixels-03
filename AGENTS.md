@@ -8,6 +8,6 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
-- Telegram notices: sent only server-side from src/lib/telegram.functions.ts; DB columns telegram_notified_at (success) + telegram_last_attempt_at (30s lease, cleared on failure) prevent duplicates without losing notices. Why: no PII to Telegram, retry-safe.
+- Telegram notices: sent server-side after commit (request-submission.functions.ts), through the legacy notification endpoint or cron retry. The 30s lease and telegram_notified_at reduce duplicates; failed attempts retain the lease. Never send customer PII to Telegram. A send with a lost DB acknowledgement can be retried.
 - Request photo validation checks both filename extension and MIME; Storage independently restricts MIME and numbered UUID paths. Why: client checks can be bypassed.
 - Admin photo previews use the existing Dialog and img, never direct document navigation. Why: untrusted uploads must not become active documents.
