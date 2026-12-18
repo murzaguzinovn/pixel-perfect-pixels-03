@@ -1,11 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useState, useRef, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { z } from "zod";
 import { BUDGETS, CATEGORIES, CITIES, DEFAULT_CITY } from "@/lib/catalog";
-import { MAX_PHOTOS, normalizeKzPhone, requestSchema, validatePhotos } from "@/lib/request-schema";
+import { MAX_PHOTOS, requestSchema, validatePhotos } from "@/lib/request-schema";
 import { supabase } from "@/integrations/supabase/client";
-import { notifyNewRequest } from "@/lib/telegram.functions";
+import { reserveRequest, commitRequest, cancelPendingRequest } from "@/lib/request-submission.functions";
+import { submissionFingerprint } from "@/lib/request-submission-hash";
+import { submissionSchema } from "@/lib/request-submission";
+import { pendingKey, restoreAttempt, uploadMissingPhotos, type PendingAttempt } from "@/lib/request-retry";
 
 export const Route = createFileRoute("/request")({
   validateSearch: z.object({ category: z.string().optional() }),
@@ -24,65 +27,151 @@ export const Route = createFileRoute("/request")({
 
 type Errors = { [K in "customer_name"|"customer_phone"|"city"|"category"|"description"|"budget"|"desired_deadline"|"district"|"image_url"|"wishes"|"consent"|"photos"]?: string };
 
-const opt = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
 function RequestPage() {
   const { category } = Route.useSearch();
+  const attempt = useRef<PendingAttempt | null>(null);
+  const attemptLoaded = useRef(false);
+  const busy = useRef(false);
   const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [canRestart, setCanRestart] = useState(false);
+  const [storageWarning, setStorageWarning] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const initialCategory = CATEGORIES.some((c) => c.value === category) ? category : "";
 
+  function clearAttempt() {
+    try { sessionStorage.removeItem(pendingKey); } catch { setStorageWarning(true); }
+    attempt.current = null;
+    attemptLoaded.current = true;
+    setCanRestart(false);
+  }
+
+  function showSaved() {
+    clearAttempt();
+    setSaved(true);
+    window.scrollTo({ top: 0 });
+  }
+
+  async function restart() {
+    if (busy.current) return;
+    if (!confirm("Проверить предыдущую заявку и закрыть незавершённую отправку?")) return;
+    busy.current = true;
+    setSubmitting(true);
+    try {
+      const pending = attempt.current;
+      if (pending?.payloadHash) {
+        const result = await cancelPendingRequest({ data: { ...pending, payloadHash: pending.payloadHash } });
+        if (result.status === "committed") return showSaved();
+        if (result.status === "missing") {
+          if (!confirm("Сервер не нашёл предыдущую попытку. Начать новую отправку?")) return;
+        } else if (result.status !== "cancelled") {
+          setSubmitError("Не удалось проверить предыдущую заявку. Попробуйте ещё раз позже.");
+          return;
+        }
+      } else if (!confirm("Статус старой попытки неизвестен. Новая отправка может создать повторную заявку. Продолжить?")) {
+        return;
+      }
+      clearAttempt();
+      setSubmitError("Можно отправить заявку с обновлёнными данными.");
+    } catch {
+      setSubmitError("Не удалось проверить предыдущую заявку. Попробуйте ещё раз позже.");
+    } finally {
+      busy.current = false;
+      setSubmitting(false);
+    }
+  }
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (submitting) return;
+    if (busy.current) return;
     const fd = new FormData(e.currentTarget);
-    const files = (fd.getAll("photos") as File[]).filter((f) => f.size > 0);
+    const files = (fd.getAll("photos") as File[]).filter((f) => f.name !== "");
     const data = Object.fromEntries([...fd.entries()].filter(([k]) => k !== "photos"));
     const parsed = requestSchema.safeParse({ ...data, consent: fd.get("consent") === "on" });
     const errs: Errors = {};
     if (!parsed.success) for (const issue of parsed.error.issues) errs[String(issue.path[0]) as keyof Errors] ??= issue.message;
-    const photoErr = validatePhotos(files);
+    const photoErr = files.some((file) => file.size === 0) ? "Пустой файл. Выберите другое фото." : validatePhotos(files);
     if (photoErr) errs.photos = photoErr;
     setErrors(errs);
     setSubmitError(null);
     if (!parsed.success || photoErr) return;
 
+    busy.current = true;
     setSubmitting(true);
     try {
-      const id = crypto.randomUUID();
-      const photo_paths: string[] = [];
-      for (const [i, file] of files.entries()) {
-        const ext = file.type.split("/")[1] ?? "jpg";
-        const path = `${id}/${i + 1}.${ext}`;
-        const { error } = await supabase.storage.from("request-photos").upload(path, file, { contentType: file.type });
-        if (error) throw new Error("Не удалось загрузить фото. Попробуйте другое фото или отправьте без него.");
-        photo_paths.push(path);
-      }
-      const v = parsed.data;
-      const { error } = await supabase.from("requests").insert({
-        id,
-        customer_name: v.customer_name,
-        customer_phone: normalizeKzPhone(v.customer_phone)!,
-        city: v.city,
-        category: v.category,
-        description: v.description,
-        budget: opt(v.budget),
-        desired_deadline: opt(v.desired_deadline),
-        district: opt(v.district),
-        image_url: opt(v.image_url),
-        wishes: opt(v.wishes),
-        photo_paths,
+      const photos = await Promise.all(files.map(async (file) => ({
+        type: file.type,
+        size: file.size,
+        sha256: Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())), b => b.toString(16).padStart(2, "0")).join(""),
+      })));
+      const candidate = submissionSchema.parse({
+        id: crypto.randomUUID(), request: parsed.data, photos,
       });
-      if (error) throw new Error("Не удалось сохранить заявку. Проверьте интернет и попробуйте ещё раз.");
-      // Notification failures must never affect the customer.
-      notifyNewRequest({ data: { requestId: id } }).catch(() => {});
-      setSaved(true);
-      window.scrollTo({ top: 0 });
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Не удалось отправить заявку. Попробуйте ещё раз.");
+      const fingerprint = await submissionFingerprint({
+        ...candidate, id: "00000000-0000-4000-8000-000000000000",
+      });
+      if (!attemptLoaded.current) {
+        try {
+          attempt.current = restoreAttempt(sessionStorage);
+          attemptLoaded.current = true;
+        } catch (error) {
+          if (error instanceof z.ZodError || error instanceof SyntaxError) {
+            setCanRestart(true);
+            setSubmitError("Не удалось восстановить предыдущую отправку. Проверьте её статус или начните новую.");
+            return;
+          }
+          // The browser may block session storage. The current tab can still retry safely.
+          setStorageWarning(true);
+          attemptLoaded.current = true;
+        }
+      }
+      if (attempt.current && attempt.current.fingerprint !== fingerprint) {
+        setCanRestart(true);
+        setSubmitError("Предыдущая отправка не подтверждена. Повторите её с исходными данными или проверьте и начните заново.");
+        return;
+      }
+      attempt.current ??= { id: candidate.id, fingerprint };
+      const id = attempt.current.id;
+      const input = { ...candidate, id };
+      attempt.current.payloadHash = await submissionFingerprint(input);
+      try { sessionStorage.setItem(pendingKey, JSON.stringify(attempt.current)); }
+      catch { setStorageWarning(true); }
+      const reservation = await reserveRequest({ data: input });
+      const failedUploads = reservation.status === "reserved"
+        ? await uploadMissingPhotos(input, reservation.uploads, (upload) => {
+          const file = files[upload.index];
+          if (!file) throw new Error("Missing upload file");
+          return supabase.storage.from("request-photos").uploadToSignedUrl(
+            upload.path, upload.token, file, { contentType: file.type },
+          );
+        }) : 0;
+      const result = reservation.status === "reserved"
+        ? await commitRequest({ data: input }) : reservation;
+      if (result.status === "committed") return showSaved();
+      if (result.status === "expired" || reservation.status === "rate_limited") {
+        clearAttempt();
+        setSubmitError(result.status === "expired"
+          ? "Срок резерва истёк. Нажмите «Отправить заявку» ещё раз."
+          : "Достигнут лимит заявок. Попробуйте позже.");
+        return;
+      }
+      setCanRestart(true);
+      if (result.status === "rate_limited") {
+        setSubmitError("Достигнут лимит заявок. Попробуйте позже с теми же данными.");
+      } else if (result.status === "photo_invalid") {
+        setSubmitError("Не удалось подтвердить содержимое фото. Проверьте и начните заново с другими файлами.");
+      } else if (result.status === "photo_unavailable" || failedUploads) {
+        setSubmitError("Не все фото загружены. Повторите отправку с теми же данными и фото.");
+      } else {
+        setSubmitError("Не удалось подтвердить заявку. Повторите отправку с теми же данными и фото.");
+      }
+    } catch {
+      setCanRestart(attempt.current !== null);
+      setSubmitError("Не удалось подтвердить заявку. Повторите отправку с теми же данными и фото.");
     } finally {
+      busy.current = false;
       setSubmitting(false);
     }
   }
@@ -107,6 +196,7 @@ function RequestPage() {
       <p className="mt-3 text-muted-foreground">Бесплатно и без регистрации. Поля со звёздочкой обязательны.</p>
 
       <form onSubmit={onSubmit} noValidate className="mt-8 space-y-5">
+        <fieldset disabled={submitting} className="space-y-5">
         <Field label="Ваше имя *" error={errors.customer_name}>
           <input name="customer_name" className="field" autoComplete="name" maxLength={80} />
         </Field>
@@ -164,16 +254,19 @@ function RequestPage() {
           {errors.consent && <p className="mt-1 text-sm text-destructive">{errors.consent}</p>}
         </div>
 
+        </fieldset>
+        {storageWarning && <p role="status" className="text-sm text-muted-foreground">Браузер не сохраняет состояние отправки. До подтверждения не закрывайте страницу.</p>}
         {submitError && (
           <div role="alert" className="flex gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-            <p>{submitError} Заявка <strong>не отправлена</strong>.</p>
+            <p>{submitError} </p>
           </div>
         )}
 
         <button type="submit" disabled={submitting} className="btn-primary w-full sm:w-auto disabled:opacity-60">
           {submitting ? <><Loader2 className="h-4 w-4 animate-spin" /> Отправляем…</> : "Отправить заявку"}
         </button>
+        {canRestart && <button type="button" disabled={submitting} onClick={restart} className="btn-outline w-full sm:w-auto sm:ml-3">Проверить и начать заново</button>}
       </form>
     </section>
   );

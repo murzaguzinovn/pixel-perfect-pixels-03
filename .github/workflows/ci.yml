@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "security/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    env:
+      VITE_SUPABASE_URL: https://example.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+      SUPABASE_SERVICE_ROLE_KEY: sb_secret_ci_placeholder
+      TELEGRAM_BOT_TOKEN: "000000:ci-placeholder"
+      TELEGRAM_CHAT_ID: "0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint (existing formatting baseline)
+        continue-on-error: true
+        run: bun run lint
+      - name: Tests
+        run: bun run test
+      - name: Production build
+        run: bun run build
+      - name: Strict TypeScript check (after generating route types)
+        run: bun run tsc --noEmit
+      - name: Check built browser assets for server-only secrets
+        run: |
+          public_dir=.output/public
+          test -d "$public_dir"
+          test -n "$(find "$public_dir" -name '*.js' -type f -print -quit)"
+          grep -R -a -q -F -- "$VITE_SUPABASE_PUBLISHABLE_KEY" "$public_dir"
+          for needle in "$SUPABASE_SERVICE_ROLE_KEY" "$TELEGRAM_BOT_TOKEN" SUPABASE_SERVICE_ROLE_KEY TELEGRAM_BOT_TOKEN LOVABLE_CRON_SECRET; do
+            if matches=$(grep -R -a -l -F -- "$needle" "$public_dir"); then
+              echo "Server-only marker found in browser assets:"
+              printf '%s\n' "$matches"
+              exit 1
+            elif [ "$?" -ne 1 ]; then
+              exit 1
+            fi
+          done
