@@ -19,7 +19,7 @@ export async function deliverRequestNotification(requestId: string) {
       .select("id, city, category, created_at")
       .maybeSingle();
     if (error) {
-      console.error("[telegram] claim failed:", error.message);
+      console.error("[telegram] claim failed");
       return { sent: false };
     }
     if (!claimed) return { sent: false };
@@ -29,15 +29,16 @@ export async function deliverRequestNotification(requestId: string) {
       if (url.protocol !== "https:") throw new Error("Invalid public URL");
       const adminUrl = `${url.origin}/admin`;
       await sendTelegram(buildMessage({ ...claimed, adminUrl }));
-      const { error: markError } = await supabaseAdmin
+      const { data: marked, error: markError } = await supabaseAdmin
         .from("requests")
         .update({ telegram_notified_at: new Date().toISOString() })
         .eq("id", claimed.id)
-        .eq("telegram_last_attempt_at", new Date(now).toISOString());
-      if (markError) return { sent: false };
+        .eq("telegram_last_attempt_at", new Date(now).toISOString())
+        .select("id").maybeSingle();
+      if (markError || !marked) return { sent: false };
       return { sent: true };
-    } catch (e) {
-      console.error("[telegram] send failed:", e instanceof Error ? e.message : e);
+    } catch {
+      console.error("[telegram] send failed");
       // Keep the lease on failure to prevent immediate retry storms.
       return { sent: false };
     }
