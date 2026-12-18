@@ -1,0 +1,61 @@
+name: Local Supabase integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "drizzle/migrations/**"
+      - "tests/integration/**"
+      - ".github/workflows/supabase-integration.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: local-supabase-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.0.0
+      - run: bun install --frozen-lockfile
+      - name: Start disposable local Supabase
+        run: |
+          supabase --version
+          supabase init
+          if ! supabase start -x realtime,imgproxy,studio,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit > "$RUNNER_TEMP/supabase-start.log" 2>&1; then
+            grep -iE "error|failed|denied|rate limit" "$RUNNER_TEMP/supabase-start.log" | tail -15 || true
+            exit 1
+          fi
+          supabase status -o env > "$RUNNER_TEMP/local-supabase.env"
+      - name: Check real local Storage and Auth APIs before and after cutover
+        run: |
+          # Only temporary localhost credentials from this runner are used.
+          set -a
+          source "$RUNNER_TEMP/local-supabase.env"
+          set +a
+          case "$API_URL" in http://127.0.0.1:*|http://localhost:*) ;; *) exit 1;; esac
+          case "$DB_URL" in postgresql://*@127.0.0.1:*/*|postgresql://*@localhost:*/*) ;; *) exit 1;; esac
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          bun tests/integration/supabase-local.mjs setup
+          for file in drizzle/migrations/000[0-6]_*.sql; do
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$file"
+          done
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'"
+          sleep 2
+          bun tests/integration/supabase-local.mjs before
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f drizzle/migrations/0007_disable_direct_request_writes.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f drizzle/migrations/0008_harden_partner_profiles.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'"
+          sleep 2
+          bun tests/integration/supabase-local.mjs after
+      - name: Stop disposable stack
+        if: always()
+        run: supabase stop --no-backup
