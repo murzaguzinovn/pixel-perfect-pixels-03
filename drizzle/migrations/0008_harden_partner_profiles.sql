@@ -30,6 +30,11 @@ BEGIN
     NEW.user_id := OLD.user_id;
     NEW.admin_note := OLD.admin_note;
     NEW.status := 'pending';
+  ELSIF current_user <> 'service_role' AND
+      ROW(NEW.name, NEW.phone, NEW.cities, NEW.categories, NEW.experience_years, NEW.about)
+      IS DISTINCT FROM
+      ROW(OLD.name, OLD.phone, OLD.cities, OLD.categories, OLD.experience_years, OLD.about) THEN
+    NEW.status := 'pending';
   END IF;
   RETURN NEW;
 END
