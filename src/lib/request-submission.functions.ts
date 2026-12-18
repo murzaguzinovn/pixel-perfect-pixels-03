@@ -15,6 +15,7 @@ export const reserveRequest = createServerFn({ method: "POST" })
     const { error: insertError } = await table().upsert({
       id: data.id, payload_hash: hash, payload: row, photo_manifest: photos,
     }, { onConflict: "id", ignoreDuplicates: true });
+    if (insertError?.code === "PT429") return { status: "rate_limited" as const };
     if (insertError) return { status: "unavailable" as const };
     const { data: reservation, error } = await table()
       .select("payload_hash,state,expires_at").eq("id", data.id).single();
