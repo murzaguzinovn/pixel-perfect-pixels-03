@@ -67,16 +67,16 @@ function AuthForm() {
     setBusy(true);
     setMsg(null);
     try {
-    if (mode === "signup") {
-      const { error } = await supabase.auth.signUp({
-        email, password, options: { emailRedirectTo: `${window.location.origin}/partner` },
-      });
-      if (error) return setMsg({ ok: false, text: "Не удалось зарегистрироваться. Попробуйте позже." });
-      setMsg({ ok: true, text: "Мы отправили письмо. Откройте ссылку из письма (проверьте «Спам»), затем заполните анкету." });
-    } else {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) setMsg({ ok: false, text: "Неверный email или пароль, либо email не подтверждён." });
-    }
+      if (mode === "signup") {
+        const { error } = await supabase.auth.signUp({
+          email, password, options: { emailRedirectTo: `${window.location.origin}/partner` },
+        });
+        if (error) return setMsg({ ok: false, text: "Не удалось зарегистрироваться. Попробуйте позже." });
+        setMsg({ ok: true, text: "Мы отправили письмо. Откройте ссылку из письма (проверьте «Спам»), затем заполните анкету." });
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) setMsg({ ok: false, text: "Неверный email или пароль, либо email не подтверждён." });
+      }
     } catch {
       setMsg({ ok: false, text: "Не удалось связаться с сервером. Попробуйте ещё раз." });
     } finally {
@@ -137,6 +137,7 @@ function ProfileForm({ session }: { session: Session }) {
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (saving.current || p === undefined || loadError) return;
     const f = new FormData(e.currentTarget);
     const name = String(f.get("name") ?? "").trim();
     const phone = normalizeKzPhone(String(f.get("phone") ?? ""));
