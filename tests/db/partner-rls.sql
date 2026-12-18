@@ -162,3 +162,8 @@ BEGIN
   THEN RAISE EXCEPTION 'Trusted moderation bookkeeping blocked'; END IF;
 END $$;
 RESET ROLE;
+
+-- This isolated fixture contains only valid partner rows.
+ALTER TABLE public.partners VALIDATE CONSTRAINT partners_cities_catalog;
+ALTER TABLE public.partners VALIDATE CONSTRAINT partners_categories_catalog;
+ALTER TABLE public.partners VALIDATE CONSTRAINT partners_trimmed_name;
