@@ -27,8 +27,11 @@ describe("safe diagnostics", () => {
     window.__lovableReportRuntimeError = runtime;
     reportLovableError(new Error("test-private-message"), { extra: "test-private-email" });
     expect(captureException).toHaveBeenCalledTimes(1);
-    expect(captureException.mock.calls[0][0].message).toBe("Application error");
-    expect(captureException.mock.calls[0][1]).not.toHaveProperty("extra");
+    expect(captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Application error" }),
+      expect.not.objectContaining({ extra: expect.anything() }),
+      expect.anything(),
+    );
     expect(runtime).toHaveBeenCalledWith({ message: "Application error", filename: "/" });
     expect(safeDiagnosticRoute("/unknown/test-private-path")).toBe("/other");
     expect(safeDiagnosticRoute("/admin/partners")).toBe("/admin/partners");

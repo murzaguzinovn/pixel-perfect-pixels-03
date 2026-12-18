@@ -31,13 +31,12 @@ jobs:
       - name: Lint (existing formatting baseline)
         continue-on-error: true
         run: bun run lint
-      - name: TypeScript check (record existing baseline)
-        continue-on-error: true
-        run: bun run tsc --noEmit
       - name: Tests
         run: bun run test
       - name: Production build
         run: bun run build
+      - name: Strict TypeScript check (after generating route types)
+        run: bun run tsc --noEmit
       - name: Check built browser assets for server-only secrets
         run: |
           public_dir=.output/public

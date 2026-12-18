@@ -33,7 +33,7 @@ export function reportLovableError(error: unknown, context: Record<string, unkno
   const safeContext = {
     source: "react_error_boundary",
     route,
-    ...(context.boundary === "tanstack_root_error_component" ? { boundary: context.boundary } : {}),
+    ...(context["boundary"] === "tanstack_root_error_component" ? { boundary: context["boundary"] } : {}),
   };
   // The original exception may contain a failed request or credentials.
   window.__lovableEvents?.captureException?.(

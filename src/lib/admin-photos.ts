@@ -4,8 +4,8 @@ export function requestPhotos(id: string, paths: readonly unknown[]) {
   return paths.filter((path): path is string => {
     if (typeof path !== "string" || !path.startsWith(id + "/")) return false;
     const file = path.slice(id.length + 1);
-    if (!/^[1-5]\.(?:jpe?g|png|webp)$/.test(file) || slots.has(file[0])) return false;
-    slots.add(file[0]);
+    if (!/^[1-5]\.(?:jpe?g|png|webp)$/.test(file) || slots.has(file.charAt(0))) return false;
+    slots.add(file.charAt(0));
     return true;
   });
 }

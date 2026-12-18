@@ -10,7 +10,9 @@ describe("request migration regression checks", () => {
   it("permits all fields used by the current public form and excludes internal fields", () => {
     const grant = migration.match(/GRANT INSERT\s*\(([\s\S]*?)\) ON TABLE public\.requests/i);
     expect(grant).not.toBeNull();
-    const columns = grant![1].split(",").map((column) => column.trim());
+    const fields = grant?.[1];
+    if (!fields) throw new Error("Missing insert grant columns");
+    const columns = fields.split(",").map((column) => column.trim());
     expect(columns.sort()).toEqual([
       "id", "customer_name", "customer_phone", "city", "category", "description",
       "budget", "desired_deadline", "district", "image_url", "photo_paths", "wishes",

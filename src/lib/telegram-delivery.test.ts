@@ -46,7 +46,9 @@ describe("Telegram delivery (no external requests)", () => {
     expect(await deliverRequestNotification(id)).toEqual({ sent: true });
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("https://test.example/admin"));
     expect(mark.update).toHaveBeenCalledWith({ telegram_notified_at: expect.any(String) });
-    expect(mark.eq).toHaveBeenCalledWith("telegram_last_attempt_at", claim.update.mock.calls[0][0].telegram_last_attempt_at);
+    const lease = claim.update.mock.calls[0]?.[0]?.telegram_last_attempt_at;
+    expect(lease).toEqual(expect.any(String));
+    expect(mark.eq).toHaveBeenCalledWith("telegram_last_attempt_at", lease);
   });
 
   it("does not mark when Telegram fails", async () => {

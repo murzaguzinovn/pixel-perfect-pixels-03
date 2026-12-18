@@ -140,10 +140,13 @@ function RequestPage() {
       catch { setStorageWarning(true); }
       const reservation = await reserveRequest({ data: input });
       const failedUploads = reservation.status === "reserved"
-        ? await uploadMissingPhotos(input, reservation.uploads, (upload) =>
-          supabase.storage.from("request-photos").uploadToSignedUrl(
-            upload.path, upload.token, files[upload.index], { contentType: files[upload.index].type },
-          )) : 0;
+        ? await uploadMissingPhotos(input, reservation.uploads, (upload) => {
+          const file = files[upload.index];
+          if (!file) throw new Error("Missing upload file");
+          return supabase.storage.from("request-photos").uploadToSignedUrl(
+            upload.path, upload.token, file, { contentType: file.type },
+          );
+        }) : 0;
       const result = reservation.status === "reserved"
         ? await commitRequest({ data: input }) : reservation;
       if (result.status === "committed") return showSaved();

@@ -56,8 +56,10 @@ describe("request recovery", () => {
 
   it("rejects mismatched and repeated upload slots before sending any file", async () => {
     const send = vi.fn(async () => ({ error: null }));
-    await expect(uploadMissingPhotos(input, [plan[0], { ...plan[0], index: 0 }], send)).rejects.toThrow();
-    await expect(uploadMissingPhotos(input, [plan[0], plan[0]], send)).rejects.toThrow();
+    const slot = plan[0];
+    if (!slot) throw new Error("Missing test upload slot");
+    await expect(uploadMissingPhotos(input, [slot, { ...slot, index: 0 }], send)).rejects.toThrow();
+    await expect(uploadMissingPhotos(input, [slot, slot], send)).rejects.toThrow();
     expect(send).not.toHaveBeenCalled();
   });
 });
