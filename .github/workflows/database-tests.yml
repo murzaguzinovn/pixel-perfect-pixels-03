@@ -145,3 +145,35 @@ jobs:
             THEN RAISE EXCEPTION 'Concurrent commit failed'; END IF;
           END $$;
           SQL
+      - name: Cancellation preserves committed requests and cleanup manifest
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE service_role;
+          INSERT INTO public.request_submissions(id,payload_hash,payload,photo_manifest)
+          VALUES ('42345678-1234-4234-8234-123456789abc',repeat('d',64),
+            '{"customer_phone":"+77000000003"}','[{"path":"42345678-1234-4234-8234-123456789abc/1.png"}]');
+          DO $$
+          DECLARE changed integer;
+          BEGIN
+            UPDATE public.request_submissions SET state='expired',payload='{}'
+              WHERE id='42345678-1234-4234-8234-123456789abc' AND payload_hash=repeat('e',64) AND state='reserved';
+            GET DIAGNOSTICS changed = ROW_COUNT;
+            IF changed <> 0 THEN RAISE EXCEPTION 'Wrong hash cancelled request'; END IF;
+            UPDATE public.request_submissions SET state='expired',payload='{}'
+              WHERE id='12345678-1234-4234-8234-123456789abc' AND payload_hash=repeat('a',64) AND state='reserved';
+            GET DIAGNOSTICS changed = ROW_COUNT;
+            IF changed <> 0 THEN RAISE EXCEPTION 'Committed request cancelled'; END IF;
+            UPDATE public.request_submissions SET state='expired',payload='{}'
+              WHERE id='42345678-1234-4234-8234-123456789abc' AND payload_hash=repeat('d',64) AND state='reserved';
+            GET DIAGNOSTICS changed = ROW_COUNT;
+            IF changed <> 1 THEN RAISE EXCEPTION 'Cancellation failed'; END IF;
+            IF NOT EXISTS (SELECT 1 FROM public.request_submissions WHERE id='42345678-1234-4234-8234-123456789abc'
+               AND state='expired' AND expires_at>now() AND payload='{}' AND jsonb_array_length(photo_manifest)=1)
+            THEN RAISE EXCEPTION 'Cleanup manifest lost'; END IF;
+            BEGIN
+              PERFORM public.commit_request_submission('42345678-1234-4234-8234-123456789abc',repeat('d',64));
+              RAISE EXCEPTION 'Cancelled reservation committed';
+            EXCEPTION WHEN SQLSTATE 'PT410' THEN NULL;
+            END;
+          END $$;
+          SQL
