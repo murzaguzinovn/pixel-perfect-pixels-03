@@ -1,6 +1,18 @@
 import { createServerFn } from "@tanstack/react-start";
 import { submissionSchema, canonicalSubmission } from "./request-submission";
 import { submissionFingerprint } from "./request-submission-hash";
+import { missingPhotoSlots, pendingAttemptSchema, type PhotoUpload } from "./request-retry";
+
+async function confirmed(id: string) {
+  // A network failure or an unconfigured bot must not undo a committed request.
+  try {
+    const { deliverRequestNotification } = await import("./telegram-delivery.server");
+    await deliverRequestNotification(id);
+  } catch {
+    console.error("[telegram] notification attempt failed");
+  }
+  return { status: "committed" as const, id };
+}
 
 export const reserveRequest = createServerFn({ method: "POST" })
   .inputValidator((input) => submissionSchema.parse(input))
@@ -21,17 +33,20 @@ export const reserveRequest = createServerFn({ method: "POST" })
       .select("payload_hash,state,expires_at").eq("id", data.id).single();
     if (error || !reservation) return { status: "unavailable" as const };
     if (reservation.payload_hash !== hash) return { status: "conflict" as const };
-    if (reservation.state === "committed") return { status: "committed" as const, id: data.id };
+    if (reservation.state === "committed") return confirmed(data.id);
     if (reservation.state !== "reserved" || Date.parse(reservation.expires_at) <= Date.now()) {
       return { status: "expired" as const };
     }
-    const uploads: { path: string; token: string }[] = [];
-    for (const photo of photos) {
+    const uploads: PhotoUpload[] = [];
+    const bucket = supabaseAdmin.storage.from("request-photos");
+    const existing = photos.length ? await bucket.list(data.id, { limit: 100 }) : null;
+    if (existing?.error) return { status: "unavailable" as const };
+    const missing = missingPhotoSlots(data, (existing?.data ?? []).map((entry) => entry.name));
+    for (const photo of missing) {
       if (Date.parse(reservation.expires_at) <= Date.now()) return { status: "expired" as const };
-      const { data: signed, error: signError } = await supabaseAdmin.storage
-        .from("request-photos").createSignedUploadUrl(photo.path, { upsert: false });
+      const { data: signed, error: signError } = await bucket.createSignedUploadUrl(photo.path, { upsert: false });
       if (signError || !signed) return { status: "unavailable" as const };
-      uploads.push({ path: photo.path, token: signed.token });
+      uploads.push({ path: photo.path, token: signed.token, index: photo.index });
     }
     if (Date.parse(reservation.expires_at) <= Date.now()) return { status: "expired" as const };
     return { status: "reserved" as const, id: data.id, uploads };
@@ -47,7 +62,7 @@ export const commitRequest = createServerFn({ method: "POST" })
       .select("payload_hash,state,expires_at").eq("id", data.id).maybeSingle();
     if (error) return { status: "unavailable" as const };
     if (!reservation || reservation.payload_hash !== hash) return { status: "conflict" as const };
-    if (reservation.state === "committed") return { status: "committed" as const, id: data.id };
+    if (reservation.state === "committed") return confirmed(data.id);
     if (reservation.state !== "reserved" || Date.parse(reservation.expires_at) <= Date.now()) {
       return { status: "expired" as const };
     }
@@ -73,5 +88,31 @@ export const commitRequest = createServerFn({ method: "POST" })
     if (commitError?.code === "PT409") return { status: "conflict" as const };
     if (commitError?.code === "PT410") return { status: "expired" as const };
     if (commitError || id !== data.id) return { status: "unavailable" as const };
-    return { status: "committed" as const, id: data.id };
+    return confirmed(data.id);
+  });
+
+/** Cancel only a reservation whose id and private payload fingerprint match.
+ *  A conditional update serializes against the commit RPC's row lock.
+ *  Keep the original expiry and manifest for delayed Storage cleanup.
+ */
+export const cancelPendingRequest = createServerFn({ method: "POST" })
+  .inputValidator((input) => pendingAttemptSchema.required({ payloadHash: true }).strict().parse(input))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as unknown as import("@supabase/supabase-js").SupabaseClient;
+    const table = () => db.from("request_submissions");
+    const { data: cancelled, error } = await table()
+      .update({ state: "expired", payload: {} })
+      .eq("id", data.id).eq("payload_hash", data.payloadHash).eq("state", "reserved")
+      .select("id").maybeSingle();
+    if (error) return { status: "unavailable" as const };
+    if (cancelled) return { status: "cancelled" as const };
+    const { data: current, error: lookupError } = await table()
+      .select("payload_hash,state").eq("id", data.id).maybeSingle();
+    if (lookupError) return { status: "unavailable" as const };
+    if (!current) return { status: "missing" as const };
+    if (current.payload_hash !== data.payloadHash) return { status: "conflict" as const };
+    if (current.state === "committed") return confirmed(data.id);
+    if (current.state === "expired") return { status: "cancelled" as const };
+    return { status: "unavailable" as const };
   });
