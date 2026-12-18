@@ -57,3 +57,34 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.commit_request_submission(uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.commit_request_submission(uuid, text) TO service_role;
+
+-- Bound reservation creation independently of final request insertion.
+ALTER TABLE public.request_submissions ADD COLUMN phone_hash text;
+CREATE INDEX request_submissions_phone_created_idx
+  ON public.request_submissions (phone_hash, created_at DESC);
+CREATE FUNCTION public.guard_request_reservation()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.id::text, 1));
+  IF EXISTS (SELECT 1 FROM public.request_submissions WHERE id = NEW.id) THEN
+    RETURN NULL;
+  END IF;
+  IF NEW.payload->>'customer_phone' IS NULL OR
+     NEW.payload->>'customer_phone' !~ '^\+77[0-9]{9}$' THEN
+    RAISE EXCEPTION 'Invalid phone' USING ERRCODE = 'PT422';
+  END IF;
+  NEW.phone_hash := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(NEW.payload->>'customer_phone', 'UTF8')), 'hex');
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.phone_hash, 2));
+  IF (SELECT count(*) FROM public.request_submissions
+      WHERE phone_hash = NEW.phone_hash AND created_at >= now() - interval '1 hour') >= 5
+     OR (SELECT count(*) FROM public.request_submissions
+      WHERE phone_hash = NEW.phone_hash AND created_at >= now() - interval '24 hours') >= 15 THEN
+    RAISE EXCEPTION 'Reservation limit reached' USING ERRCODE = 'PT429';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.guard_request_reservation() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER guard_request_reservation BEFORE INSERT ON public.request_submissions
+FOR EACH ROW EXECUTE FUNCTION public.guard_request_reservation();
