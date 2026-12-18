@@ -26,12 +26,12 @@ BEGIN
 
   IF recent_hour_count >= 3 THEN
     RAISE EXCEPTION 'Too many requests for this phone number. Try again later.'
-      USING ERRCODE = 'P0001';
+      USING ERRCODE = 'PT429';
   END IF;
 
   IF recent_day_count >= 10 THEN
     RAISE EXCEPTION 'Daily request limit reached for this phone number.'
-      USING ERRCODE = 'P0001';
+      USING ERRCODE = 'PT429';
   END IF;
 
   RETURN NEW;
@@ -43,3 +43,5 @@ CREATE TRIGGER requests_submission_rate_limit
   BEFORE INSERT ON public.requests
   FOR EACH ROW
   EXECUTE FUNCTION public.limit_request_submission_rate();
+
+REVOKE EXECUTE ON FUNCTION public.limit_request_submission_rate() FROM PUBLIC, anon, authenticated;
