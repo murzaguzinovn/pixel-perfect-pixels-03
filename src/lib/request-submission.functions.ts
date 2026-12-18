@@ -27,11 +27,13 @@ export const reserveRequest = createServerFn({ method: "POST" })
     }
     const uploads: { path: string; token: string }[] = [];
     for (const photo of photos) {
+      if (Date.parse(reservation.expires_at) <= Date.now()) return { status: "expired" as const };
       const { data: signed, error: signError } = await supabaseAdmin.storage
         .from("request-photos").createSignedUploadUrl(photo.path, { upsert: false });
       if (signError || !signed) return { status: "unavailable" as const };
       uploads.push({ path: photo.path, token: signed.token });
     }
+    if (Date.parse(reservation.expires_at) <= Date.now()) return { status: "expired" as const };
     return { status: "reserved" as const, id: data.id, uploads };
   });
 
