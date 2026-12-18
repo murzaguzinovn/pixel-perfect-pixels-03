@@ -25,14 +25,18 @@ export async function sendTelegram(text: string): Promise<void> {
   const token = process.env["TELEGRAM_BOT_TOKEN"];
   const chatId = process.env["TELEGRAM_CHAT_ID"];
   if (!token || !chatId) throw new Error("Telegram secrets are not configured");
-  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    // Status/description only; the URL containing the token is never logged.
-    throw new Error(`Telegram rejected message [${res.status}]: ${body.slice(0, 300)}`);
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      signal: AbortSignal.timeout(10000),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
+    });
+    if (!res.ok) throw new Error("Telegram HTTP failure");
+    const result = await res.json() as { ok?: boolean };
+    if (result.ok !== true) throw new Error("Telegram API failure");
+  } catch {
+    // Never propagate raw network errors or response bodies containing secrets.
+    throw new Error("Telegram delivery could not be confirmed");
   }
 }
