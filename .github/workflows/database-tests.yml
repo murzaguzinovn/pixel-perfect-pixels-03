@@ -124,3 +124,24 @@ jobs:
             THEN RAISE EXCEPTION 'Legacy writes remain enabled'; END IF;
           END $$;
           SQL
+      - name: Concurrent commit after cutover
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE service_role;
+          INSERT INTO public.request_submissions(id,payload_hash,payload,photo_manifest)
+          VALUES ('32345678-1234-4234-8234-123456789abc',repeat('c',64),
+            '{"customer_name":"Test","customer_phone":"+77000000002","city":"Test","category":"kitchen","description":"Concurrent test description","photo_paths":[]}', '[]');
+          SQL
+          pids=()
+          for i in 1 2 3 4 5; do
+            psql -v ON_ERROR_STOP=1 -c "SET ROLE service_role; SELECT public.commit_request_submission('32345678-1234-4234-8234-123456789abc',repeat('c',64));" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF (SELECT count(*) FROM public.requests WHERE id='32345678-1234-4234-8234-123456789abc') <> 1
+            THEN RAISE EXCEPTION 'Concurrent commit failed'; END IF;
+          END $$;
+          SQL
