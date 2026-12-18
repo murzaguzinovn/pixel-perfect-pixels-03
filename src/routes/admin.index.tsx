@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Loader2, LogOut, RefreshCw, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAdminAccess } from "@/lib/use-admin-access";
 import type { Tables } from "@/integrations/supabase/types";
 import { BUDGETS, CATEGORIES, STATUSES } from "@/lib/catalog";
 import { Button } from "@/components/ui/button";
@@ -24,14 +25,13 @@ export const Route = createFileRoute("/admin/")({
 });
 
 type Req = Pick<Tables<"requests">, "id" | "created_at" | "customer_name" | "customer_phone" | "city" | "category" | "budget" | "status" | "description" | "desired_deadline" | "district" | "wishes" | "image_url" | "photo_paths">;
-type State = "loading" | "denied" | "ready";
 
 const catLabel = (v: string) => CATEGORIES.find((c) => c.value === v)?.form ?? v;
 const budgetLabel = (v: string | null) => (v ? BUDGETS.find((b) => b.value === v)?.label ?? v : "—");
 
 function AdminPage() {
   const navigate = useNavigate();
-  const [state, setState] = useState<State>("loading");
+  const state = useAdminAccess();
   const [rows, setRows] = useState<Req[]>([]);
   const [filter, setFilter] = useState<string>("all");
   const [error, setError] = useState<string | null>(null);
@@ -75,15 +75,12 @@ function AdminPage() {
   }, [state, page, filter, revision]);
 
   useEffect(() => {
-    (async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return navigate({ to: "/admin/login" });
-      const { data } = await supabase.from("user_roles").select("role").eq("user_id", session.user.id).eq("role", "admin").maybeSingle();
-      if (!data) return setState("denied");
-      setState("ready");
-
-    })();
-  }, [navigate]);
+    if (state !== "ready") {
+      setRows([]);
+      setTotal(null);
+      if (state === "signed-out") void navigate({ to: "/admin/login" });
+    }
+  }, [state, navigate]);
 
   async function logout() {
     await supabase.auth.signOut();
@@ -91,7 +88,7 @@ function AdminPage() {
   }
 
   async function setStatus(id: string, status: string) {
-    if (busy) return;
+    if (busy || state !== "ready") return;
     setBusy(true);
     setError(null);
     try {
@@ -106,7 +103,7 @@ function AdminPage() {
 
   const [warning, setWarning] = useState("");
   async function remove(req: Req) {
-    if (busy || !confirm(`Удалить заявку от ${req.customer_name}?`)) return;
+    if (busy || state !== "ready" || !confirm(`Удалить заявку от ${req.customer_name}?`)) return;
     setBusy(true);
     setWarning("");
     try {
@@ -126,7 +123,7 @@ function AdminPage() {
     }
   }
 
-  if (state === "loading") return <div className="container-page py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
+  if (state === "loading" || state === "signed-out") return <div className="container-page py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
   if (state === "denied")
     return (
       <section className="container-page max-w-md py-16">
