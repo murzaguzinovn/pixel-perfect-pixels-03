@@ -74,6 +74,11 @@ BEGIN
      NEW.payload->>'customer_phone' !~ '^\+77[0-9]{9}$' THEN
     RAISE EXCEPTION 'Invalid phone' USING ERRCODE = 'PT422';
   END IF;
+  -- Serialize the global reservation budget before per-phone accounting.
+  PERFORM pg_catalog.pg_advisory_xact_lock(60617, 1);
+  IF (SELECT count(*) FROM public.request_submissions WHERE created_at >= now() - interval '1 minute') >= 30 THEN
+    RAISE EXCEPTION 'Global reservation limit reached' USING ERRCODE = 'PT429';
+  END IF;
   NEW.phone_hash := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(NEW.payload->>'customer_phone', 'UTF8')), 'hex');
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.phone_hash, 2));
   IF (SELECT count(*) FROM public.request_submissions
@@ -109,3 +114,5 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.expire_request_submissions() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.expire_request_submissions() TO service_role;
+
+CREATE INDEX request_submissions_created_idx ON public.request_submissions(created_at);
