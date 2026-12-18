@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Loader2, LogOut } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -21,7 +21,8 @@ export const Route = createFileRoute("/partner")({
   component: PartnerPage,
 });
 
-type Partner = Tables<"partners">;
+const PROFILE_COLUMNS = "id,name,phone,cities,categories,experience_years,about,status,updated_at" as const;
+type Partner = Pick<Tables<"partners">, "id" | "name" | "phone" | "cities" | "categories" | "experience_years" | "about" | "status" | "updated_at">;
 const STATUS_TEXT: Record<string, string> = {
   pending: "На проверке у администратора",
   approved: "Одобрена",
@@ -31,7 +32,6 @@ const STATUS_TEXT: Record<string, string> = {
 function PartnerPage() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
@@ -42,7 +42,7 @@ function PartnerPage() {
       {session === undefined ? (
         <Loader2 className="mt-10 h-6 w-6 animate-spin" />
       ) : session ? (
-        <ProfileForm session={session} />
+        <ProfileForm key={session.user.id} session={session} />
       ) : (
         <AuthForm />
       )}
@@ -51,44 +51,52 @@ function PartnerPage() {
 }
 
 function AuthForm() {
+  const authBusy = useRef(false);
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (authBusy.current) return;
     const f = new FormData(e.currentTarget);
     const email = String(f.get("email") ?? "").trim();
     const password = String(f.get("password") ?? "");
     if (password.length < 8) return setMsg({ ok: false, text: "Пароль — минимум 8 символов." });
+    authBusy.current = true;
     setBusy(true);
     setMsg(null);
+    try {
     if (mode === "signup") {
       const { error } = await supabase.auth.signUp({
         email, password, options: { emailRedirectTo: `${window.location.origin}/partner` },
       });
-      setBusy(false);
-      if (error) return setMsg({ ok: false, text: "Не удалось зарегистрироваться. Возможно, этот email уже занят." });
+      if (error) return setMsg({ ok: false, text: "Не удалось зарегистрироваться. Попробуйте позже." });
       setMsg({ ok: true, text: "Мы отправили письмо. Откройте ссылку из письма (проверьте «Спам»), затем заполните анкету." });
     } else {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
-      setBusy(false);
       if (error) setMsg({ ok: false, text: "Неверный email или пароль, либо email не подтверждён." });
+    }
+    } catch {
+      setMsg({ ok: false, text: "Не удалось связаться с сервером. Попробуйте ещё раз." });
+    } finally {
+      authBusy.current = false;
+      setBusy(false);
     }
   }
 
   return (
     <div className="mt-8 rounded-2xl border bg-card p-6">
       <div className="flex gap-2">
-        <button type="button" onClick={() => setMode("signup")} className={mode === "signup" ? "btn-primary" : "btn-secondary"}>Регистрация</button>
-        <button type="button" onClick={() => setMode("login")} className={mode === "login" ? "btn-primary" : "btn-secondary"}>Вход</button>
+        <button type="button" disabled={busy} onClick={() => { setMode("signup"); setMsg(null); }} className={mode === "signup" ? "btn-primary" : "btn-secondary"}>Регистрация</button>
+        <button type="button" disabled={busy} onClick={() => { setMode("login"); setMsg(null); }} className={mode === "login" ? "btn-primary" : "btn-secondary"}>Вход</button>
       </div>
       <form onSubmit={onSubmit} className="mt-6 grid gap-4">
         <label className="grid gap-1 text-sm">Email
-          <input name="email" type="email" required maxLength={255} className="rounded-lg border bg-background px-3 py-2" />
+          <input name="email" type="email" autoComplete="email" required maxLength={255} className="rounded-lg border bg-background px-3 py-2" />
         </label>
         <label className="grid gap-1 text-sm">Пароль
-          <input name="password" type="password" required minLength={8} className="rounded-lg border bg-background px-3 py-2" />
+          <input name="password" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required minLength={8} className="rounded-lg border bg-background px-3 py-2" />
         </label>
         {msg && <p className={msg.ok ? "text-sm text-wood" : "text-sm text-destructive"}>{msg.text}</p>}
         <button disabled={busy} className="btn-primary inline-flex justify-center">
@@ -102,13 +110,30 @@ function AuthForm() {
 
 function ProfileForm({ session }: { session: Session }) {
   const [p, setP] = useState<Partner | null | undefined>(undefined);
+  const [loadError, setLoadError] = useState(false);
+  const [revision, refresh] = useState(0);
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    supabase.from("partners").select("*").eq("user_id", session.user.id).maybeSingle()
-      .then(({ data }) => setP(data));
-  }, [session.user.id]);
+    let active = true;
+    setP(undefined);
+    setLoadError(false);
+    async function loadProfile() {
+      try {
+        const { data, error } = await supabase.from("partners").select(PROFILE_COLUMNS)
+          .eq("user_id", session.user.id).maybeSingle();
+        if (!active) return;
+        if (error) setLoadError(true);
+        else setP(data);
+      } catch {
+        if (active) setLoadError(true);
+      }
+    }
+    void loadProfile();
+    return () => { active = false; };
+  }, [session.user.id, revision]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -127,30 +152,44 @@ function ProfileForm({ session }: { session: Session }) {
     if (experience_years !== null && (!Number.isInteger(experience_years) || experience_years < 0 || experience_years > 60))
       return setMsg({ ok: false, text: "Опыт — целое число лет от 0 до 60." });
 
+    saving.current = true;
     setBusy(true);
     setMsg(null);
-    const row = { name, phone, cities, categories, experience_years, about };
-    const res = p
-      ? await supabase.from("partners").update(row).eq("id", p.id).select().single()
-      : await supabase.from("partners").insert({ ...row, user_id: session.user.id }).select().single();
-    setBusy(false);
-    if (res.error) return setMsg({ ok: false, text: "Не удалось сохранить анкету. Попробуйте ещё раз." });
-    setP(res.data);
-    setMsg({ ok: true, text: "Анкета сохранена и отправлена на проверку." });
+    try {
+      const row = { name, phone, cities, categories, experience_years, about };
+      const res = p
+        ? await supabase.from("partners").update(row).eq("id", p.id).eq("user_id", session.user.id)
+          .eq("updated_at", p.updated_at).select(PROFILE_COLUMNS).single()
+        : await supabase.from("partners").insert({ ...row, user_id: session.user.id }).select(PROFILE_COLUMNS).single();
+      if (res.error || !res.data) {
+        setMsg({ ok: false, text: "Не удалось сохранить анкету. Если данные изменились, обновите анкету и повторите попытку." });
+        return;
+      }
+      setP(res.data);
+      setMsg({ ok: true, text: res.data.status === "pending" ? "Анкета сохранена и отправлена на проверку." : "Анкета сохранена." });
+    } catch {
+      setMsg({ ok: false, text: "Не удалось связаться с сервером. Попробуйте ещё раз." });
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   }
 
+  if (loadError) return <div className="mt-8"><p role="alert">Не удалось загрузить анкету.</p><button className="btn-outline mt-3" onClick={() => refresh(v => v + 1)}>Повторить</button><button className="btn-outline mt-3 ml-2" onClick={() => supabase.auth.signOut()}>Выйти</button></div>;
   if (p === undefined) return <Loader2 className="mt-10 h-6 w-6 animate-spin" />;
 
   return (
     <div className="mt-8 rounded-2xl border bg-card p-6">
       <div className="flex items-center justify-between gap-4 text-sm">
         <span className="text-muted-foreground">{session.user.email}</span>
-        <button onClick={() => supabase.auth.signOut()} className="inline-flex items-center gap-1 hover:underline">
+        <button disabled={busy} onClick={() => supabase.auth.signOut()} className="inline-flex items-center gap-1 hover:underline">
           <LogOut className="h-4 w-4" /> Выйти
         </button>
       </div>
+      <button type="button" disabled={busy} onClick={() => { if (confirm("Обновить анкету? Несохранённые изменения будут потеряны.")) { setMsg(null); refresh(v => v + 1); } }} className="btn-outline mt-4">Обновить анкету</button>
       {p && <p className="mt-4 rounded-lg bg-muted px-3 py-2 text-sm">Статус анкеты: <b>{STATUS_TEXT[p.status] ?? p.status}</b></p>}
       <form onSubmit={onSubmit} className="mt-6 grid gap-5">
+        <fieldset disabled={busy} className="grid gap-5">
         <label className="grid gap-1 text-sm">Имя или название мастерской *
           <input name="name" defaultValue={p?.name ?? ""} maxLength={100} className="rounded-lg border bg-background px-3 py-2" />
         </label>
@@ -183,7 +222,8 @@ function ProfileForm({ session }: { session: Session }) {
         <label className="grid gap-1 text-sm">О себе и ваших работах
           <textarea name="about" rows={4} maxLength={2000} defaultValue={p?.about ?? ""} className="rounded-lg border bg-background px-3 py-2" />
         </label>
-        {msg && <p className={msg.ok ? "text-sm text-wood" : "text-sm text-destructive"}>{msg.text}</p>}
+        </fieldset>
+        {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-sm text-wood" : "text-sm text-destructive"}>{msg.text}</p>}
         <button disabled={busy} className="btn-primary inline-flex justify-center">
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           {p ? "Сохранить изменения" : "Отправить анкету"}
