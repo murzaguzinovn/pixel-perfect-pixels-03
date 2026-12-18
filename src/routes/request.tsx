@@ -100,10 +100,16 @@ function RequestPage() {
         ? await commitRequest({ data: input }) : reservation;
       if (result.status !== "committed") {
         if (result.status === "rate_limited") throw new Error("Достигнут лимит заявок. Попробуйте позже.");
-        if (result.status === "expired") throw new Error("Срок резерва истёк. Уточните статус заявки перед новой отправкой.");
+        if (result.status === "expired") {
+          // Only reset after the server confirms this exact reservation expired.
+          sessionStorage.removeItem(storageKey);
+          attempt.current = null;
+          setSubmitError("Срок резерва истёк. Нажмите «Отправить заявку» ещё раз.");
+          return;
+        }
         throw new Error("Не удалось подтвердить заявку. Повторите отправку с теми же данными и фотографиями.");
       }
-      sessionStorage.removeItem(storageKey);
+      try { sessionStorage.removeItem(storageKey); } catch { /* Already committed. */ }
       attempt.current = null;
       // Notification failures must never affect the customer.
       notifyNewRequest({ data: { requestId: id } }).catch(() => {});
