@@ -35,3 +35,18 @@ jobs:
         run: bun run test
       - name: Production build
         run: bun run build
+      - name: Check built browser assets for server-only secrets
+        run: |
+          public_dir=.output/public
+          test -d "$public_dir"
+          test -n "$(find "$public_dir" -name '*.js' -type f -print -quit)"
+          grep -R -a -q -F -- "$VITE_SUPABASE_PUBLISHABLE_KEY" "$public_dir"
+          for needle in "$SUPABASE_SERVICE_ROLE_KEY" "$TELEGRAM_BOT_TOKEN" SUPABASE_SERVICE_ROLE_KEY TELEGRAM_BOT_TOKEN LOVABLE_CRON_SECRET; do
+            if matches=$(grep -R -a -l -F -- "$needle" "$public_dir"); then
+              echo "Server-only marker found in browser assets:"
+              printf '%s\n' "$matches"
+              exit 1
+            elif [ "$?" -ne 1 ]; then
+              exit 1
+            fi
+          done
