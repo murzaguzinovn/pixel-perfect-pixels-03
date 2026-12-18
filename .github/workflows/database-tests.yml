@@ -75,3 +75,52 @@ jobs:
           END $$;
           RESET ROLE;
           SQL
+      - name: Verify negative scenarios and final cutover
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE service_role;
+          DO $$
+          BEGIN
+            BEGIN
+              PERFORM public.commit_request_submission('12345678-1234-4234-8234-123456789abc',repeat('b',64));
+              RAISE EXCEPTION 'Wrong hash accepted';
+            EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
+            END;
+          END $$;
+          INSERT INTO public.request_submissions(id,payload_hash,payload,photo_manifest,created_at,expires_at)
+          VALUES ('22345678-1234-4234-8234-123456789abc',repeat('a',64),
+            '{"customer_phone":"+77000000000"}','[]',now()-interval '3 hours',now()-interval '1 hour');
+          SELECT public.expire_request_submissions();
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM public.request_submissions WHERE id='22345678-1234-4234-8234-123456789abc' AND state='expired' AND payload='{}') THEN
+              RAISE EXCEPTION 'Expiry failed';
+            END IF;
+            BEGIN
+              PERFORM public.commit_request_submission('22345678-1234-4234-8234-123456789abc',repeat('a',64));
+              RAISE EXCEPTION 'Expired reservation accepted';
+            EXCEPTION WHEN SQLSTATE 'PT410' THEN NULL;
+            END;
+            FOR i IN 1..5 LOOP
+              INSERT INTO public.request_submissions(id,payload_hash,payload,photo_manifest)
+              VALUES (gen_random_uuid(),repeat('a',64),'{"customer_phone":"+77000000001"}','[]');
+            END LOOP;
+            BEGIN
+              INSERT INTO public.request_submissions(id,payload_hash,payload,photo_manifest)
+              VALUES (gen_random_uuid(),repeat('a',64),'{"customer_phone":"+77000000001"}','[]');
+              RAISE EXCEPTION 'Rate limit bypassed';
+            EXCEPTION WHEN SQLSTATE 'PT429' THEN NULL;
+            END;
+          END $$;
+          RESET ROLE;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f drizzle/migrations/0007_disable_direct_request_writes.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF has_any_column_privilege('anon','public.requests','INSERT')
+              OR has_any_column_privilege('authenticated','public.requests','INSERT')
+              OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='Anyone can upload request photos')
+            THEN RAISE EXCEPTION 'Legacy writes remain enabled'; END IF;
+          END $$;
+          SQL
