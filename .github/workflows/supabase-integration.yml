@@ -26,6 +26,8 @@ jobs:
       - name: Start disposable local Supabase
         run: |
           supabase --version
+          mkdir -p "$RUNNER_TEMP/mebeltap-local"
+          cd "$RUNNER_TEMP/mebeltap-local"
           supabase init
           if ! supabase start -x realtime,imgproxy,studio,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit > "$RUNNER_TEMP/supabase-start.log" 2>&1; then
             grep -iE "error|failed|denied|rate limit" "$RUNNER_TEMP/supabase-start.log" | tail -15 || true
@@ -58,4 +60,8 @@ jobs:
           bun tests/integration/supabase-local.mjs after
       - name: Stop disposable stack
         if: always()
-        run: supabase stop --no-backup
+        run: |
+          if [ -d "$RUNNER_TEMP/mebeltap-local/supabase" ]; then
+            cd "$RUNNER_TEMP/mebeltap-local"
+            supabase stop --no-backup
+          fi
