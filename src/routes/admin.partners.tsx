@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAdminAccess } from "@/lib/use-admin-access";
 import type { Tables } from "@/integrations/supabase/types";
 import { CATEGORIES } from "@/lib/catalog";
 
@@ -20,7 +21,7 @@ export const Route = createFileRoute("/admin/partners")({
   component: AdminPartners,
 });
 
-type Partner = Pick<Tables<"partners">, "id" | "name" | "status" | "phone" | "cities" | "categories" | "experience_years" | "about" | "created_at">;
+type Partner = Pick<Tables<"partners">, "id" | "name" | "status" | "phone" | "cities" | "categories" | "experience_years" | "about" | "created_at" | "updated_at">;
 const STATUS = [
   { value: "pending", label: "На проверке" },
   { value: "approved", label: "Одобрена" },
@@ -30,7 +31,7 @@ const cat = (v: string) => CATEGORIES.find((c) => c.value === v)?.label ?? v;
 
 function AdminPartners() {
   const navigate = useNavigate();
-  const [state, setState] = useState<"loading" | "denied" | "ready">("loading");
+  const state = useAdminAccess();
   const [rows, setRows] = useState<Partner[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,7 +51,7 @@ function AdminPartners() {
     setTotal(null);
     async function readPage() {
       const query = supabase.from("partners")
-        .select("id,name,status,phone,cities,categories,experience_years,about,created_at", { count: "exact" });
+        .select("id,name,status,phone,cities,categories,experience_years,about,created_at,updated_at", { count: "exact" });
       
       const { data, count, error } = await query
         .order("created_at", { ascending: false })
@@ -73,31 +74,28 @@ function AdminPartners() {
   }, [state, page, revision]);
 
   useEffect(() => {
-    (async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return navigate({ to: "/admin/login" });
-      const { data } = await supabase.from("user_roles").select("role").eq("user_id", session.user.id).eq("role", "admin").maybeSingle();
-      if (!data) return setState("denied");
-      setState("ready");
+    if (state !== "ready") {
+      setRows([]);
+      setTotal(null);
+      if (state === "signed-out") void navigate({ to: "/admin/login" });
+    }
+  }, [state, navigate]);
 
-    })();
-  }, [navigate]);
-
-  async function setStatus(id: string, status: string) {
-    if (busy) return;
+  async function setStatus(profile: Partner, status: string) {
+    if (busy || state !== "ready") return;
     setBusy(true);
     setError(null);
     try {
-      const { error } = await supabase.from("partners").update({ status })
-        .eq("id", id).select("id").single();
-      if (error) setError("Смена статуса не подтверждена. Обновите список.");
+      const { data, error } = await supabase.from("partners").update({ status })
+        .eq("id", profile.id).eq("updated_at", profile.updated_at).select("id,status").single();
+      if (error || data?.status !== status) setError("Анкета могла измениться. Обновите список и проверьте её перед сменой статуса.");
       else refresh((v) => v + 1);
     } finally {
       setBusy(false);
     }
   }
 
-  if (state === "loading") return <div className="container-page py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
+  if (state === "loading" || state === "signed-out") return <div className="container-page py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
   if (state === "denied") return <div className="container-page py-16">Нет доступа.</div>;
 
   return (
@@ -115,7 +113,7 @@ function AdminPartners() {
           <article key={p.id} className="rounded-2xl border bg-card p-5 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-base font-medium">{p.name}</p>
-              <select disabled={busy} value={p.status} onChange={(e) => setStatus(p.id, e.target.value)} className="rounded-lg border bg-background px-2 py-1">
+              <select disabled={busy} value={p.status} onChange={(e) => setStatus(p, e.target.value)} className="rounded-lg border bg-background px-2 py-1">
                 {STATUS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </div>
