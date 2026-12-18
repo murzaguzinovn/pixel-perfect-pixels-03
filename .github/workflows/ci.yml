@@ -31,6 +31,9 @@ jobs:
       - name: Lint (existing formatting baseline)
         continue-on-error: true
         run: bun run lint
+      - name: TypeScript check (record existing baseline)
+        continue-on-error: true
+        run: bun run tsc --noEmit
       - name: Tests
         run: bun run test
       - name: Production build
